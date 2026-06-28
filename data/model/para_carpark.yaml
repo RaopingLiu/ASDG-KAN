@@ -1,0 +1,47 @@
+---
+base_dir: data/model
+log_level: INFO
+data:
+  batch_size: 32
+  dataset_dir: data/Carpark_24_2_%
+  test_batch_size: 64
+  val_batch_size: 64
+  graph_pkl_filename: data/sensor_graph/adj_mx.pkl
+
+
+model:
+  cl_decay_steps: 2000
+  filter_type: dual_random_walk
+  l1_decay: 0
+  max_diffusion_step: 3
+  num_nodes: 1918
+  num_rnn_layers: 1
+  emb_dim: 200 # 200 or 2000 for carpark and traffic dataset, also can try other values DIY
+  horizon: 12     # output length
+  output_dim: 1
+  rnn_units: 64
+  seq_len: 24  # for thr encoder  input length
+  input_dim: 2
+  use_curriculum_learning: true
+  threshold: 0.8
+  decoder: GRU # MLP or GRU
+
+  layers_hidden: [48, 128, 12] # KAN layers 每层的节点
+
+train:
+  base_lr: 0.001 
+  dropout: 0
+  epoch: 0
+  epochs: 1000
+  epsilon: 1.0e-3
+  global_step: 0
+  lr_decay_ratio: 0.1  # 衰减率
+  max_grad_norm: 5
+  max_to_keep: 100
+  min_learning_rate: 2.0e-06
+  optimizer: adam
+  patience: 1000
+  steps: [250, 500, 750]   # 学习率衰减的epoch
+  test_every_n_epochs: 1
+  knn_k: 10
+  num_sample: 10

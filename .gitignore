@@ -1,0 +1,49 @@
+# Python cache and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local environment/config
+.env
+.env.*
+
+# Training outputs, logs, and checkpoints
+runs/
+swanlog/
+models/
+*.log
+*.tar
+*.pt
+*.pth
+*.ckpt
+
+# Datasets and generated arrays
+data/**/*.h5
+data/**/*.zip
+data/**/*.npz
+data/**/*.pkl
+
+# Keep reusable experiment configuration files
+!data/model/
+!data/model/*.yaml
+!data/model/*.yml
