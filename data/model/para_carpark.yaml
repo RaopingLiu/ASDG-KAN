@@ -26,6 +26,9 @@ model:
   threshold: 0.8
   decoder: GRU # MLP or GRU
 
+  kan_mode: decoder_residual # none, parallel, or decoder_residual
+  kan_decoder_layers: [64, 128, 1] # KAN residual head over decoder hidden states
+  kan_decoder_gate_init: -2.1972 # sigmoid(-2.1972) ~= 0.1
   layers_hidden: [48, 128, 12] # KAN layers 每层的节点
 
 train:

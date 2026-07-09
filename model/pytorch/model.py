@@ -223,13 +223,40 @@ class SAGDFNModel(nn.Module, Seq2SeqAttrs):
         self.node_index = torch.multinomial(self.node_lib, self.num_nodes * self.neigb, replacement=True).to(device)
         self.node_index = torch.reshape(self.node_index, (self.num_nodes, self.neigb))
 
-        # kan
-        self.layers_hidden = model_kwargs.get('layers_hidden')
-        self.kan_model = kan.KAN(self.layers_hidden)
         self.input_dim = int(model_kwargs.get('input_dim', 1))
         self.seq_len = int(model_kwargs.get('seq_len'))
         self.horizon = int(model_kwargs.get('horizon'))
         self.output_dim = int(model_kwargs.get('output_dim'))
+
+        # KAN modes:
+        # - none: use the DCGRU/SAGDFN decoder only.
+        # - parallel: keep the original input-to-horizon KAN branch and fuse it with decoder output.
+        # - decoder_residual: use KAN as a nonlinear residual head over decoder hidden states.
+        self.kan_mode = model_kwargs.get('kan_mode', 'parallel')
+        if self.kan_mode not in {'none', 'parallel', 'decoder_residual'}:
+            raise ValueError("kan_mode must be one of: none, parallel, decoder_residual")
+        if self.kan_mode == 'decoder_residual' and self.decoder_type != 'GRU':
+            raise ValueError("decoder_residual KAN mode requires decoder: GRU")
+
+        self.layers_hidden = model_kwargs.get('layers_hidden')
+        self.kan_model = kan.KAN(self.layers_hidden) if self.kan_mode == 'parallel' else None
+
+        kan_decoder_layers = model_kwargs.get(
+            'kan_decoder_layers',
+            [self.rnn_units, self.rnn_units * 2, self.output_dim]
+        )
+        if kan_decoder_layers[0] != self.rnn_units or kan_decoder_layers[-1] != self.output_dim:
+            raise ValueError("kan_decoder_layers must start with rnn_units and end with output_dim")
+        self.kan_decoder_model = (
+            kan.KAN(kan_decoder_layers)
+            if self.kan_mode == 'decoder_residual' and self.decoder_type == 'GRU'
+            else None
+        )
+        kan_decoder_gate_init = float(model_kwargs.get('kan_decoder_gate_init', -2.1972))
+        self.kan_decoder_gate = nn.Parameter(
+            torch.full((self.horizon,), kan_decoder_gate_init),
+            requires_grad=self.kan_mode == 'decoder_residual'
+        )
 
         # 定义一个可学习的参数，不需要指定维度，只是一个标量
         # requires_grad=True 保证它会随反向传播更新
@@ -275,6 +302,8 @@ class SAGDFNModel(nn.Module, Seq2SeqAttrs):
             for t in range(self.decoder_model.horizon):
                 decoder_output, decoder_hidden_state = self.decoder_model(decoder_input, adj, node_index,
                                                                           decoder_hidden_state)
+                if self.kan_mode == 'decoder_residual':
+                    decoder_output = self._apply_kan_decoder_residual(decoder_output, decoder_hidden_state, t)
                 decoder_input = decoder_output
                 outputs.append(decoder_output)
                 if self.training and self.use_curriculum_learning:
@@ -287,6 +316,14 @@ class SAGDFNModel(nn.Module, Seq2SeqAttrs):
             decoder_output, decoder_hidden_state = self.decoder_model(decoder_input, adj, node_index,
                                                                       decoder_hidden_state)
             return decoder_output
+
+    def _apply_kan_decoder_residual(self, decoder_output, decoder_hidden_state, step_idx):
+        batch_size = decoder_output.size(0)
+        hidden_per_node = decoder_hidden_state[-1].view(batch_size, self.num_nodes, self.rnn_units)
+        kan_delta = self.kan_decoder_model(hidden_per_node)
+        kan_delta = kan_delta.reshape(batch_size, self.num_nodes * self.output_dim)
+        gate = torch.sigmoid(self.kan_decoder_gate[step_idx])
+        return decoder_output + gate * kan_delta
 
     def filter_neigb(self, x, node_index, sub):
         senders = []
@@ -408,6 +445,13 @@ class SAGDFNModel(nn.Module, Seq2SeqAttrs):
         # 将node_index 还原成（1918，100）   如果小于1600，这两行要注释掉
         self.node_index = torch.unsqueeze(self.node_index, 0)
         self.node_index = torch.repeat_interleave(self.node_index, self.num_nodes, 0)
+
+        if self.kan_mode != 'parallel':
+            if batches_seen == 0:
+                self._logger.info(
+                    "Total trainable parameters {}".format(count_parameters(self))
+                )
+            return outputs_1, x.softmax(-1)[:, 0].clone().reshape(self.num_nodes, -1), adj_save
 
         # KAN网络
         batch_size = inputs.size(1)

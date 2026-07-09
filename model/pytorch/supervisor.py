@@ -480,15 +480,21 @@ class SAGDFNSupervisor:
             # self._logger.info('w : %f', w)
             # swanlab.log({"w": w})
 
-            w_list = torch.sigmoid(self.SAGDFN_model.fusion_weight).detach().cpu().numpy().tolist()
-            self._logger.info('w : [%s]', w_list)
+            if getattr(self.SAGDFN_model, 'kan_mode', 'parallel') == 'decoder_residual':
+                w_list = torch.sigmoid(self.SAGDFN_model.kan_decoder_gate).detach().cpu().numpy().tolist()
+                self._logger.info('kan_decoder_gate : [%s]', w_list)
+                w_log_prefix = 'kan_gate'
+            else:
+                w_list = torch.sigmoid(self.SAGDFN_model.fusion_weight).detach().cpu().numpy().tolist()
+                self._logger.info('w : [%s]', w_list)
+                w_log_prefix = 'w'
             # 准备一个字典来收集变量，保证 SwanLab 记录时它们在同一个全局步数 (Global Step) 下
             w_log_dict = {}
             # 第二步：使用 for 循环，一个一个提取并记录
             for i, w_val in enumerate(w_list):
                 step_idx = i + 1  # 让索引从 1 开始，代表第 1 步到第 12 步
                 # 逐个装入 SwanLab 字典
-                w_log_dict[f"w_{step_idx}"] = w_val
+                w_log_dict[f"{w_log_prefix}_{step_idx}"] = w_val
             # 将循环收集到的 12 个权重，一次性打点记录到 SwanLab
             swanlab.log(w_log_dict)
 
