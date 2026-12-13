@@ -17,6 +17,12 @@ class SAGDFNSupervisor:
         self._kwargs = kwargs
         self._data_kwargs = kwargs.get('data')
         self._model_kwargs = kwargs.get('model')
+        # 窗口实验只需在 YAML 修改 model.seq_len，数据加载和编码器共用这个长度。
+        # 例如双维输入 18 步时，KAN 的 layers_hidden 首项应为 18 × 2 = 36。
+        steps = self._model_kwargs['seq_len']
+        if self._data_kwargs.get('history_steps', steps) != steps:
+            raise ValueError("data.history_steps 与 model.seq_len 不一致，请删除 YAML 中的 history_steps")
+        self._data_kwargs['history_steps'] = steps
         self._train_kwargs = kwargs.get('train')
         self.opt = self._train_kwargs.get('optimizer')
         self.max_grad_norm = self._train_kwargs.get('max_grad_norm', 1.)
@@ -26,7 +32,7 @@ class SAGDFNSupervisor:
         self.num_sample = self._train_kwargs.get('num_sample')
 
         # logging.
-        swanlab.init(project="SAGDFN", config=kwargs)
+        swanlab.init(project="SAGDFN", config=kwargs, **kwargs.get("tracking", {}))
         self._log_dir = self._get_log_dir(kwargs)
         # self._writer = SummaryWriter('runs/' + self._log_dir)  # 这个好像是tensorboard的，不知道可不可以去掉
         log_level = self._kwargs.get('log_level', 'INFO')
@@ -376,6 +382,8 @@ class SAGDFNSupervisor:
                test_every_n_epochs=10, epsilon=1e-8, **kwargs):
         # steps is used in learning rate - will see if you need to use it?
         min_val_loss = float('inf')
+        # 单独记录最佳权重的验证误差，避免影响原有早停判断。
+        best_checkpoint_loss = float('inf')
         wait = 0
         if self.opt == 'adam':
             optimizer = torch.optim.Adam(self.SAGDFN_model.parameters(), lr=base_lr, eps=epsilon)
@@ -439,8 +447,12 @@ class SAGDFNSupervisor:
                 output, mid_output, adj_save = self.SAGDFN_model(x, self._train_feas, y, batches_seen, batch_idx)
                 # if (epoch_num % epochs) == epochs - 1:
                 #     output, mid_output, adj_save = self.SAGDFN_model(x, self._train_feas, y, batches_seen, batch_idx)
-                #     # 这里不应该是和上面一样的，应该是做了什么但是没有想到
+                #     # 这里不应该是和上面一样的，应该是做了什么但是没有想到，也许是没保存？总之多了这一步会消耗很多现存，额外消耗的
 
+                # 注意：部分 GRU 参数由 LayerParams 在首次前向时才创建并注册。
+                # 初始优化器可能尚未包含这些参数，此处重建以确保它们能被更新。
+                # 不要直接删除：否则参数即使有梯度，optimizer.step() 也可能不会更新它们。
+                # 若以后提前初始化全部参数，应先确认优化器已包含它们，再考虑移除此重建。
                 if batches_seen == 0:
                     if self.opt == 'adam':
                         optimizer = torch.optim.Adam(self.SAGDFN_model.parameters(), lr=base_lr, eps=epsilon)
@@ -501,6 +513,13 @@ class SAGDFNSupervisor:
                 self._logger.info(message)
                 swanlab.log({"train_mae": np.mean(losses), "val_loss": val_loss, "val_mape": val_mape, "val_rmse": val_rmse})
 
+            # YAML 顶层设置 keep_best: true 时，按验证集 MAE 保存本次运行的最佳权重。
+            if self._kwargs.get('keep_best') and val_loss < best_checkpoint_loss:
+                path = os.path.join(self._log_dir, 'best_val.pt')
+                torch.save(dict(epoch=epoch_num, val_mae=float(val_loss),
+                                model=self.SAGDFN_model.state_dict(), config=self._kwargs), path + '.tmp')
+                os.replace(path + '.tmp', path)
+                best_checkpoint_loss = val_loss
             if (epoch_num % test_every_n_epochs) == test_every_n_epochs - 1:
                 test_loss, test_mape, test_rmse = self.evaluate(dataset='test', batches_seen=batches_seen)
                 message = 'Epoch [{}/{}] ({}) train_mae: {:.4f}, test_mae: {:.4f}, test_mape: {:.4f}, test_rmse: {:.4f}, lr: {:.6f}, ' \
@@ -538,7 +557,8 @@ class SAGDFNSupervisor:
                     self._logger.warning('Early stopping at epoch: %d' % epoch_num)
                     break
             loss_hist.append(val_loss)
-            np.savez_compressed('./data/loss_hist_full.npz', loss_hist=loss_hist)
+            folder = self._log_dir if self._kwargs.get('keep_best') else './data'
+            np.savez_compressed(os.path.join(folder, 'loss_hist_full.npz'), loss_hist=loss_hist)
 
     def _prepare_data(self, x, y):
         x, y = self._get_x_y(x, y)

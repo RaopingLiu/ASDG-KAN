@@ -185,6 +185,17 @@ def load_dataset(dataset_dir, batch_size, test_batch_size=None, **kwargs):
     # for category in ['train', 'val', 'test', 'test1', 'test2', 'test3', 'test4']:
         cat_data = np.load(os.path.join(dataset_dir, category + '.npz'))
         data['x_' + category] = cat_data['x']
+        if 'history_steps' in kwargs:
+            x = data['x_' + category]
+            steps = kwargs['history_steps']
+            if not 0 < steps <= x.shape[1]:
+                raise ValueError("Invalid history_steps")
+            # 从历史窗口末尾取最近的 seq_len 步，例如 24 步取最后 18 步。
+            # 训练、验证、测试都只截取 x，保留原始 y 和预测起点，在截取后计算标准化参数。
+            if steps < x.shape[1]:
+                data['x_' + category] = x[:, -steps:].copy()
+            print(f"{category}: 输入窗口 {x.shape[1]} -> {steps} 步")
+            del x
         data['y_' + category] = cat_data['y']
     scaler = StandardScaler(mean=data['x_train'][..., 0].mean(), std=data['x_train'][..., 0].std())
     # Data format
