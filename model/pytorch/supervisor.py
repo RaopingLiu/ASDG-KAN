@@ -312,8 +312,9 @@ class SAGDFNSupervisor:
 
                 # ### Change the Y_hat and Y dir
                 if 'Carpark' in self._data_kwargs['dataset_dir']:
-                    np.savez_compressed('./data/y_preds_carpark.npz', y_preds)  # 这里是在保存最优解的预测值和真实值
-                    np.savez_compressed('./data/y_truths_carpark.npz', y_truths)
+                    np.savez_compressed(os.path.join(self._log_dir, 'y_preds_carpark.npz'), y_preds)
+                    np.savez_compressed(os.path.join(self._log_dir, 'y_truths_carpark.npz'), y_truths)
+                    self._logger.info('Saved test predictions and ground truths to %s', self._log_dir)
                     # # np.savez_compressed('./data/adj_save.npz', adj_save.cpu())
                     error = y_preds - y_truths
 
@@ -336,8 +337,8 @@ class SAGDFNSupervisor:
                     self._logger.info(message)
                 if self._data_kwargs['dataset_dir'] == 'data/METR-LA':
                     # Change the Y_hat and Y dir
-                    np.savez_compressed('./data/y_preds_METR.npz', y_preds)
-                    np.savez_compressed('./data/y_truths_METR.npz', y_truths)
+                    np.savez_compressed(os.path.join(self._log_dir, 'y_preds_METR.npz'), y_preds)
+                    np.savez_compressed(os.path.join(self._log_dir, 'y_truths_METR.npz'), y_truths)
                 count = 0
                 adj_map = adj_save.cpu()
                 # if adj_map.shape[0] == adj_map.shape[1]:
@@ -460,6 +461,9 @@ class SAGDFNSupervisor:
                         optimizer = torch.optim.SGD(self.SAGDFN_model.parameters(), lr=base_lr)
                     else:
                         optimizer = torch.optim.Adam(self.SAGDFN_model.parameters(), lr=base_lr, eps=epsilon)
+                    # 调度器必须绑定重新创建的优化器。
+                    lr_scheduler = torch.optim.lr_scheduler.MultiStepLR(
+                        optimizer, milestones=steps, gamma=float(lr_decay_ratio))
 
                 self.SAGDFN_model.to(device)
 
@@ -508,7 +512,7 @@ class SAGDFNSupervisor:
                 message = 'Epoch [{}/{}] ({}) train_mae: {:.4f}, val_mae: {:.4f}, val_mape: {:.4f}, val_rmse: {:.4f}, lr: {:.6f}, ' \
                           '{:.1f}s, {:.1f}s'.format(epoch_num, epochs, batches_seen,
                                                     np.mean(losses), val_loss, val_mape, val_rmse,
-                                                    lr_scheduler.get_lr()[0],
+                                                    optimizer.param_groups[0]['lr'],
                                                     (end_time - start_time), (end_time2 - start_time))
                 self._logger.info(message)
                 swanlab.log({"train_mae": np.mean(losses), "val_loss": val_loss, "val_mape": val_mape, "val_rmse": val_rmse})
@@ -525,7 +529,7 @@ class SAGDFNSupervisor:
                 message = 'Epoch [{}/{}] ({}) train_mae: {:.4f}, test_mae: {:.4f}, test_mape: {:.4f}, test_rmse: {:.4f}, lr: {:.6f}, ' \
                           '{:.1f}s, {:.1f}s'.format(epoch_num, epochs, batches_seen,
                                                     np.mean(losses), test_loss, test_mape, test_rmse,
-                                                    lr_scheduler.get_lr()[0],
+                                                    optimizer.param_groups[0]['lr'],
                                                     (end_time - start_time), (end_time2 - start_time))
                 self._logger.info(message)
                 swanlab.log({"test_loss": test_loss, "test_mape": test_mape, "test_rmse": test_rmse})
@@ -559,6 +563,15 @@ class SAGDFNSupervisor:
             loss_hist.append(val_loss)
             folder = self._log_dir if self._kwargs.get('keep_best') else './data'
             np.savez_compressed(os.path.join(folder, 'loss_hist_full.npz'), loss_hist=loss_hist)
+
+        # 训练结束后用验证集 MAE 最低的模型导出测试集预测结果。
+        if self._kwargs.get('keep_best') and best_checkpoint_loss < float('inf'):
+            path = os.path.join(self._log_dir, 'best_val.pt')
+            checkpoint = torch.load(path, map_location='cpu')
+            self.SAGDFN_model.load_state_dict(checkpoint['model'])
+            self._logger.info('Exporting test predictions from best validation epoch %d (val_mae: %.4f)',
+                              checkpoint['epoch'], checkpoint['val_mae'])
+            self.predict(dataset='test')
 
     def _prepare_data(self, x, y):
         x, y = self._get_x_y(x, y)
