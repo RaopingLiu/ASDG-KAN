@@ -136,7 +136,7 @@ def config_logging(log_dir, log_filename='info.log', level=logging.INFO):
         os.makedirs(log_dir)
     except OSError:
         pass
-    file_handler = logging.FileHandler(os.path.join(log_dir, log_filename))
+    file_handler = logging.FileHandler(os.path.join(log_dir, log_filename), encoding='utf-8')
     file_handler.setFormatter(formatter)
     file_handler.setLevel(level=level)
     # Add console handler.
@@ -153,7 +153,7 @@ def get_logger(log_dir, name, log_filename='info.log', level=logging.INFO):
     logger.setLevel(level)
     # Add file handler and stdout handler
     formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-    file_handler = logging.FileHandler(os.path.join(log_dir, log_filename))
+    file_handler = logging.FileHandler(os.path.join(log_dir, log_filename), encoding='utf-8')
     file_handler.setFormatter(formatter)
     # Add console handler.
     console_formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')

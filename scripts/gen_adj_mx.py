@@ -54,7 +54,7 @@ if __name__ == '__main__':
                         help='Path of the output file.')
     args = parser.parse_args()
 
-    with open(args.sensor_ids_filename) as f:
+    with open(args.sensor_ids_filename, encoding='utf-8-sig') as f:
         sensor_ids = f.read().strip().split(',')
     distance_df = pd.read_csv(args.distances_filename, dtype={'from': 'str', 'to': 'str'})
     _, sensor_id_to_ind, adj_mx = get_adjacency_matrix(distance_df, sensor_ids)

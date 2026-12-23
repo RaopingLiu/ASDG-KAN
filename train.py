@@ -34,11 +34,11 @@ def set_seed(seed=42):
 set_seed(42)
 
 def main(args):
-    with open(args.config_filename) as f:
-        supervisor_config = yaml.load(f,Loader=yaml.SafeLoader)
-        save_adj_name = args.config_filename[11:-5]
-        supervisor = SAGDFNSupervisor(save_adj_name, **supervisor_config)    # 模型初始化
-        supervisor.train()   # 开始训练
+    with open(args.config_filename, encoding='utf-8-sig') as f:
+        supervisor_config = yaml.safe_load(f)
+    save_adj_name = args.config_filename[11:-5]
+    supervisor = SAGDFNSupervisor(save_adj_name, **supervisor_config)    # 模型初始化
+    supervisor.train()   # 开始训练
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
