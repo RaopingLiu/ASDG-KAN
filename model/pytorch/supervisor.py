@@ -162,7 +162,7 @@ class SAGDFNSupervisor:
         kwargs.update(self._train_kwargs)
         return self._train(**kwargs)
 
-    def evaluate(self, dataset='val', batches_seen=0):
+    def evaluate(self, dataset='val', batches_seen=0, epoch_num=None):
         """
         Computes mean L1Loss
         :return: mean L1Loss
@@ -227,23 +227,23 @@ class SAGDFNSupervisor:
                 message = 'Horizon 15mins: mae: {:.4f}, mape: {:.4f}, rmse: {:.4f}'.format(np.mean(l_3), np.mean(m_3),
                                                                                            np.sqrt(np.mean(r_3)))
                 self._logger.info(message)
-                swanlab.log({"l_3": np.mean(l_3), "m_3": np.mean(m_3), "r_3": np.sqrt(np.mean(r_3))})
+                swanlab.log({"l_3": np.mean(l_3), "m_3": np.mean(m_3), "r_3": np.sqrt(np.mean(r_3))}, step=epoch_num)
 
                 message = 'Horizon 30mins: mae: {:.4f}, mape: {:.4f}, rmse: {:.4f}'.format(np.mean(l_6), np.mean(m_6),
                                                                                            np.sqrt(np.mean(r_6)))
                 self._logger.info(message)
-                swanlab.log({"l_6": np.mean(l_6), "m_6": np.mean(m_6), "r_6": np.sqrt(np.mean(r_6))})
+                swanlab.log({"l_6": np.mean(l_6), "m_6": np.mean(m_6), "r_6": np.sqrt(np.mean(r_6))}, step=epoch_num)
 
                 message = 'Horizon 60mins: mae: {:.4f}, mape: {:.4f}, rmse: {:.4f}'.format(np.mean(l_12), np.mean(m_12),
                                                                                            np.sqrt(np.mean(r_12)))
                 self._logger.info(message)
-                swanlab.log({"l_12": np.mean(l_12), "m_12": np.mean(m_12), "r_12": np.sqrt(np.mean(r_12))})
+                swanlab.log({"l_12": np.mean(l_12), "m_12": np.mean(m_12), "r_12": np.sqrt(np.mean(r_12))}, step=epoch_num)
 
             # self._writer.add_scalar('{} loss'.format(dataset), mean_loss, batches_seen)
 
             return mean_loss, mean_mape, mean_rmse
 
-    def predict(self, dataset='val', batches_seen=0):
+    def predict(self, dataset='val', batches_seen=0, epoch_num=None):
         """
         Computes mean L1Loss
         :return: mean L1Loss
@@ -362,17 +362,17 @@ class SAGDFNSupervisor:
                 message = 'Horizon 15mins: mae: {:.4f}, mape: {:.4f}, rmse: {:.4f}'.format(np.mean(l_3), np.mean(m_3),
                                                                                            np.sqrt(np.mean(r_3)))
                 self._logger.info(message)
-                swanlab.log({"l_3": np.mean(l_3), "m_3": np.mean(m_3), "r_3": np.sqrt(np.mean(r_3))})
+                swanlab.log({"l_3": np.mean(l_3), "m_3": np.mean(m_3), "r_3": np.sqrt(np.mean(r_3))}, step=epoch_num)
 
                 message = 'Horizon 30mins: mae: {:.4f}, mape: {:.4f}, rmse: {:.4f}'.format(np.mean(l_6), np.mean(m_6),
                                                                                            np.sqrt(np.mean(r_6)))
                 self._logger.info(message)
-                swanlab.log({"l_6": np.mean(l_6), "m_6": np.mean(m_6), "r_6": np.sqrt(np.mean(r_6))})
+                swanlab.log({"l_6": np.mean(l_6), "m_6": np.mean(m_6), "r_6": np.sqrt(np.mean(r_6))}, step=epoch_num)
 
                 message = 'Horizon 60mins: mae: {:.4f}, mape: {:.4f}, rmse: {:.4f}'.format(np.mean(l_12), np.mean(m_12),
                                                                                            np.sqrt(np.mean(r_12)))
                 self._logger.info(message)
-                swanlab.log({"l_12": np.mean(l_12), "m_12": np.mean(m_12), "r_12": np.sqrt(np.mean(r_12))})
+                swanlab.log({"l_12": np.mean(l_12), "m_12": np.mean(m_12), "r_12": np.sqrt(np.mean(r_12))}, step=epoch_num)
 
             # self._writer.add_scalar('{} loss'.format(dataset), mean_loss, batches_seen)
 
@@ -472,7 +472,7 @@ class SAGDFNSupervisor:
                 # print('loss shape is: ', loss)
 
                 self._logger.debug(loss.item())
-                swanlab.log({"loss": loss.item()})
+                swanlab.log({"loss": loss.item()}, step=batches_seen)
                 batches_seen += 1
                 loss.backward()
 
@@ -498,7 +498,7 @@ class SAGDFNSupervisor:
 
             w_list = torch.sigmoid(self.SAGDFN_model.fusion_weight).detach().cpu().numpy().tolist()
             self._logger.info('w : [%s]', w_list)
-            # 准备一个字典来收集变量，保证 SwanLab 记录时它们在同一个全局步数 (Global Step) 下
+            # 融合权重按 Epoch 记录，避免批次日志影响横坐标。
             w_log_dict = {}
             # 第二步：使用 for 循环，一个一个提取并记录
             for i, w_val in enumerate(w_list):
@@ -506,7 +506,7 @@ class SAGDFNSupervisor:
                 # 逐个装入 SwanLab 字典
                 w_log_dict[f"w_{step_idx}"] = w_val
             # 将循环收集到的 12 个权重，一次性打点记录到 SwanLab
-            swanlab.log(w_log_dict)
+            swanlab.log(w_log_dict, step=epoch_num)
 
             if (epoch_num % log_every) == log_every - 1:
                 message = 'Epoch [{}/{}] ({}) train_mae: {:.4f}, val_mae: {:.4f}, val_mape: {:.4f}, val_rmse: {:.4f}, lr: {:.6f}, ' \
@@ -515,7 +515,7 @@ class SAGDFNSupervisor:
                                                     optimizer.param_groups[0]['lr'],
                                                     (end_time - start_time), (end_time2 - start_time))
                 self._logger.info(message)
-                swanlab.log({"train_mae": np.mean(losses), "val_loss": val_loss, "val_mape": val_mape, "val_rmse": val_rmse})
+                swanlab.log({"train_mae": np.mean(losses), "val_loss": val_loss, "val_mape": val_mape, "val_rmse": val_rmse}, step=epoch_num)
 
             # YAML 顶层设置 keep_best: true 时，按验证集 MAE 保存本次运行的最佳权重。
             if self._kwargs.get('keep_best') and val_loss < best_checkpoint_loss:
@@ -525,14 +525,14 @@ class SAGDFNSupervisor:
                 os.replace(path + '.tmp', path)
                 best_checkpoint_loss = val_loss
             if (epoch_num % test_every_n_epochs) == test_every_n_epochs - 1:
-                test_loss, test_mape, test_rmse = self.evaluate(dataset='test', batches_seen=batches_seen)
+                test_loss, test_mape, test_rmse = self.evaluate(dataset='test', batches_seen=batches_seen, epoch_num=epoch_num)
                 message = 'Epoch [{}/{}] ({}) train_mae: {:.4f}, test_mae: {:.4f}, test_mape: {:.4f}, test_rmse: {:.4f}, lr: {:.6f}, ' \
                           '{:.1f}s, {:.1f}s'.format(epoch_num, epochs, batches_seen,
                                                     np.mean(losses), test_loss, test_mape, test_rmse,
                                                     optimizer.param_groups[0]['lr'],
                                                     (end_time - start_time), (end_time2 - start_time))
                 self._logger.info(message)
-                swanlab.log({"test_loss": test_loss, "test_mape": test_mape, "test_rmse": test_rmse})
+                swanlab.log({"test_loss": test_loss, "test_mape": test_mape, "test_rmse": test_rmse}, step=epoch_num)
 
             # if val_loss < min_val_loss:  # 小了再做test集
             #     wait = 0
@@ -571,7 +571,7 @@ class SAGDFNSupervisor:
             self.SAGDFN_model.load_state_dict(checkpoint['model'])
             self._logger.info('Exporting test predictions from best validation epoch %d (val_mae: %.4f)',
                               checkpoint['epoch'], checkpoint['val_mae'])
-            self.predict(dataset='test')
+            self.predict(dataset='test', epoch_num=checkpoint['epoch'])
 
     def _prepare_data(self, x, y):
         x, y = self._get_x_y(x, y)
